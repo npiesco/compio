@@ -4,7 +4,10 @@ use std::{
 };
 
 use flume::{Receiver, Sender};
-use windows_sys::Win32::{Foundation::ERROR_OPERATION_ABORTED, System::IO::OVERLAPPED};
+use windows_sys::Win32::{
+    Foundation::ERROR_OPERATION_ABORTED,
+    System::IO::{OVERLAPPED, OVERLAPPED_ENTRY},
+};
 
 use crate::{
     AsyncifyPool, DriverType, Entry, ErasedKey, ProactorBuilder,
@@ -37,6 +40,8 @@ pub(crate) struct Driver {
     pool: AsyncifyPool,
     completed_tx: Sender<Entry>,
     completed_rx: Receiver<Entry>,
+    /// The completions of one poll, allocated once.
+    entries: Vec<OVERLAPPED_ENTRY>,
     _local_marker: PhantomData<ErasedKey>,
 }
 
@@ -52,6 +57,7 @@ impl Driver {
 
         Ok(Self {
             notify,
+            entries: Vec::with_capacity(cp::DEFAULT_CAPACITY),
             completed_tx,
             completed_rx,
             waits: HashMap::default(),
@@ -195,7 +201,7 @@ impl Driver {
         }
 
         if !has_entry {
-            for e in self.notify.port.poll(timeout)? {
+            for e in self.notify.port.poll(timeout, &mut self.entries)? {
                 if let Some(e) = Self::create_entry(notify, &mut self.waits, e) {
                     self.notify.set_awake();
                     e.notify()

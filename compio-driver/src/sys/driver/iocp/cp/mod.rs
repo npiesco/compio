@@ -53,13 +53,14 @@ cfg_select! {
     }
 }
 
+/// The most completions one poll takes.
+pub const DEFAULT_CAPACITY: usize = 1024;
+
 struct CompletionPort {
     port: OwnedHandle,
 }
 
 impl CompletionPort {
-    pub const DEFAULT_CAPACITY: usize = 1024;
-
     pub fn new() -> io::Result<Self> {
         let port = unsafe { CreateIoCompletionPort(INVALID_HANDLE_VALUE, null_mut(), 0, 1) };
         if port.is_null() {
@@ -138,12 +139,16 @@ impl CompletionPort {
 
     // If current_driver is specified, any entry that doesn't belong the driver will
     // be reposted. The driver id will be used as IOCP handle.
+    //
+    // `entries` is the caller's list, kept between polls, so that a poll allocates
+    // nothing. Its capacity bounds the entries of one poll.
     pub fn poll(
         &self,
         timeout: Option<Duration>,
         current_driver: Option<RawFd>,
+        entries: &mut Vec<OVERLAPPED_ENTRY>,
     ) -> io::Result<impl Iterator<Item = RawEntry>> {
-        let mut entries = Vec::with_capacity(Self::DEFAULT_CAPACITY);
+        entries.clear();
         let len = match self.poll_raw(timeout, entries.spare_capacity_mut()) {
             Ok(len) => len,
             Err(e) if e.raw_os_error() == Some(ERROR_NETNAME_DELETED as _) => 0,
@@ -151,7 +156,7 @@ impl CompletionPort {
         };
 
         unsafe { entries.set_len(len) };
-        Ok(entries.into_iter().filter_map(move |entry| {
+        Ok(entries.drain(..).filter_map(move |entry| {
             // Any thin pointer is OK because we don't use the type of opcode.
             let overlapped_ptr: *mut Overlapped = entry.lpOverlapped.cast();
             let overlapped = unsafe { &*overlapped_ptr };

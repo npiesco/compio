@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use super::{CompletionPort, RawEntry};
+use super::{CompletionPort, OVERLAPPED_ENTRY, RawEntry};
 use crate::{Overlapped, RawFd};
 
 pub struct Port {
@@ -34,9 +34,10 @@ impl Port {
     pub fn poll(
         &self,
         timeout: Option<Duration>,
-    ) -> io::Result<impl Iterator<Item = RawEntry> + '_> {
+        entries: &mut Vec<OVERLAPPED_ENTRY>,
+    ) -> io::Result<impl Iterator<Item = RawEntry>> {
         let current_id = self.as_raw_handle() as _;
-        self.port.poll(timeout, Some(current_id))
+        self.port.poll(timeout, Some(current_id), entries)
     }
 }
 

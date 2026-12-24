@@ -6,7 +6,7 @@ use std::{
 use compio_log::*;
 use windows_sys::Win32::System::IO::PostQueuedCompletionStatus;
 
-use super::{CompletionPort, RawEntry};
+use super::{CompletionPort, OVERLAPPED_ENTRY, RawEntry};
 use crate::sys::prelude::*;
 
 struct GlobalPort {
@@ -42,7 +42,7 @@ fn iocp_start() -> io::Result<()> {
     let port = iocp_port()?;
     std::thread::spawn(move || {
         instrument!(compio_log::Level::TRACE, "iocp_start");
-        let mut entries = Vec::with_capacity(CompletionPort::DEFAULT_CAPACITY);
+        let mut entries = Vec::with_capacity(super::DEFAULT_CAPACITY);
         loop {
             let len = port.port.poll_raw(None, entries.spare_capacity_mut())?;
             unsafe { entries.set_len(len) };
@@ -110,8 +110,9 @@ impl Port {
     pub fn poll(
         &self,
         timeout: Option<Duration>,
-    ) -> io::Result<impl Iterator<Item = RawEntry> + '_> {
-        self.port.poll(timeout, None)
+        entries: &mut Vec<OVERLAPPED_ENTRY>,
+    ) -> io::Result<impl Iterator<Item = RawEntry>> {
+        self.port.poll(timeout, None, entries)
     }
 }
 
